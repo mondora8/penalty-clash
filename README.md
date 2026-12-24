@@ -1,6 +1,6 @@
 # Penalty Clash
 
-Real-time 1v1 penalty shootouts in the browser.
+Real-time 1v1 penalty shootouts in the browser. Play: https://penalty-clash.vercel.app
 
 - `shared/` rules and physics (`sim.js`, `room.js`), used by the server and by practice mode
 - `server/hub.js` matchmaking, private rooms, reconnection; `api/ws.js` is the Vercel entry, `server/dev.mjs` runs the same thing on any Node host
@@ -12,4 +12,6 @@ Real-time 1v1 penalty shootouts in the browser.
     npm test
 
 The server decides every trajectory, save and score. Clients only send intentions.
+Pushing to `main` deploys to Vercel. `node tools/live-check.mjs wss://host/api/ws 60` checks a running server.
+
 Credits for third-party material: `public/credits.txt`.

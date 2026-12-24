@@ -10,7 +10,7 @@ export class Online {
   open() { // resolves with a socket that has said hello
     return new Promise((res, rej) => { const ws = new WebSocket(this.url), to = setTimeout(() => { ws.close(); rej(Error('timeout')); }, 9000); ws.born = perf(); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'hi') { clearTimeout(to); ws.inst = m.inst; this.off = this.samples.length ? this.off : m.now - perf(); this.on({ t: 'online', n: m.online }); res(ws); } }; ws.onerror = ws.onclose = () => { clearTimeout(to); rej(Error('closed')); }; });
   }
-  use(ws) { const old = this.ws; this.ws = ws; if (old && old !== ws) { old.onclose = old.onmessage = null; old.close(); } this.last = perf(); ws.onmessage = e => this.recv(ws, e.data); ws.onclose = () => { if (this.ws === ws) this.lost(); }; ws.onerror = null; for (let i = 0; i < 5; i++) setTimeout(() => this.ping(), i * 90); }
+  use(ws) { const old = this.ws; this.ws = ws; if (old && old !== ws) { old.onclose = old.onmessage = null; old.close(); } this.last = perf(); ws.onmessage = e => this.recv(ws, e.data); ws.onclose = () => { if (this.ws === ws && !this.busy) this.lost(); }; ws.onerror = null; for (let i = 0; i < 5; i++) setTimeout(() => this.ping(), i * 90); }
   async connect() { this.use(await this.open()); this.status = 'open'; }
   recv(ws, d) {
     this.last = perf(); const m = JSON.parse(d); if (m.t === 'sp') return ws.send(d);
@@ -27,7 +27,7 @@ export class Online {
     let ws; try { ws = await this.open(); } catch { return false; }
     return new Promise(res => { const to = setTimeout(() => { ws.close(); res(false); }, 5000), q = []; ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'resumed') { clearTimeout(to); this.slot = m.slot; this.on(m); this.use(ws); res(true); } else if (m.t === 'err') { clearTimeout(to); ws.onclose = null; ws.close(); res(false); } else q.push(m); }; ws.onclose = () => { clearTimeout(to); res(false); }; ws.send(JSON.stringify({ t: 'resume', token: this.token })); });
   }
-  refresh(max = 200) { if (this.token && this.status === 'open' && perf() - this.ws.born > max && !this.busy) { this.busy = true; this.tryResume().finally(() => { this.busy = false; }); } } // hosts cap how long one connection may live: hand over between kicks
+  refresh(max = 200) { if (this.token && this.status === 'open' && perf() - this.ws.born > max && !this.busy) { this.busy = true; this.tryResume().finally(() => { this.busy = false; if (this.ws.readyState > 1) this.lost(); }); } } // hosts cap how long one connection may live: hand over between kicks
   close(leave = true) { this.dead = true; clearInterval(this.timer); document.removeEventListener('visibilitychange', this.wake); removeEventListener('online', this.wake); if (leave && this.token) this.raw({ t: 'leave' }); saved.set(null); if (this.ws) { this.ws.onclose = null; this.ws.close(); } }
 }
 
