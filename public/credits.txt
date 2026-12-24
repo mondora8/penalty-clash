@@ -1,0 +1,14 @@
+PENALTY CLASH - third-party material
+
+Human base mesh, body shapes, facial expression shapes, skins, eyes, hair and clothing base meshes:
+MakeHuman community assets, released under CC0 (packaged by the humanforge project).
+Hair "culturalibre_hair_02" and "rehmanpolanski_hair_bun_brown" are CC0 MakeHuman community assets.
+
+Motion capture: "The data used in this project was obtained from mocap.cs.cmu.edu.
+The database was created with funding from NSF EIA-0196217."
+BVH conversion by Bruce Hahne (cgspeed).
+
+Fonts: Sofia Sans and Sofia Sans Extra Condensed, SIL Open Font License 1.1.
+3D engine: three.js, MIT License. WebSocket server: ws, MIT License.
+
+All players, teams, sponsors, kits, sounds and music are original and fictional.

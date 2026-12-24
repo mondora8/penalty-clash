@@ -1,0 +1,9 @@
+node_modules
+.vercel
+public/lab.js
+public/lab.html
+public/game.js
+public/fonts
+.env*
+penalty-clash.tar.gz
+preview.png

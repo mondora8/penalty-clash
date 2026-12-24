@@ -1,0 +1,9 @@
+import * as THREE from 'three'; import { loadHuman, buildHuman } from './human.js'; import { loadAnim, Pose, fk, lowest, lift, commit, initRig, clips } from './anim.js'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'; import { DEFAULT_KITS, SHOOTERS, KEEPERS } from '../shared/roster.js';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; document.body.append(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#54705a'); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment()).texture; s.environmentIntensity = 0.5; const l = new THREE.DirectionalLight('#fff', 2.6); l.position.set(3, 6, 5); s.add(l); const fl = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3d6b35' })); s.add(fl);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100); window.THREE = THREE;
+await document.fonts.load('900 20px "Sofia Sans Extra Condensed"'); await loadHuman(); const anim = await loadAnim(); const chars = [];
+window.lab = { SHOOTERS, KEEPERS, clips, build(id, x, o = {}) { const t = performance.now(), c = buildHuman(id, { kit: DEFAULT_KITS[o.slot || 0], keeper: KEEPERS.some(k => k.id === id), anim, ...o }); initRig(c.rig); c.group.position.x = x; s.add(c.group); chars.push(c); c.ms = performance.now() - t; return c.ms; },
+  pose(i, clip, t, face) { const c = chars[i], p = new Pose(); if (clip) p.sample(clip, t); fk(c.rig, p); lift(c.rig, -lowest(c.rig)); commit(c.rig); if (face) c.setFace(face); }, clear() { while (chars.length) chars.pop().dispose(); },
+  shot(px, py, pz, tx, ty, tz, fov = 30) { cam.fov = fov; cam.updateProjectionMatrix(); cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); r.render(s, cam); }, chars, scene: s, cam, r };
+window.ready = 1;
