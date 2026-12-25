@@ -2,7 +2,7 @@
 //   room:CODE -> instance that runs the match     snap:CODE -> saved match     tok:TOKEN -> CODE
 //   queue     -> waiting players (instance|conn)  on -> players per instance   i:INSTANCE -> message channel
 import { Redis } from 'ioredis';
-const URL = process.env.REDIS_URL || process.env.KV_URL, NS = (process.env.REDIS_PREFIX || 'pc') + ':', TTL = 1800;
+const URL = process.env.REDIS_URL || process.env.KV_URL, NS = (process.env.REDIS_PREFIX || (process.env.VERCEL_ENV === 'preview' ? 'pcpre' : 'pc')) + ':', TTL = 1800;
 const LUA = {
   // take the first other waiting player, or start waiting
   pcPair: [1, `for i = 1, 50 do local e = redis.call('LPOP', KEYS[1]); if not e then break end; if e ~= ARGV[1] then return e end end
