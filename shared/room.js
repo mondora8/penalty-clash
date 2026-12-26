@@ -1,6 +1,6 @@
 // Authoritative match. Transport-agnostic: the online server and the offline practice mode both run it.
 // Clients only ever send intentions; every phase, trajectory, save and score is decided here.
-import { byId, cleanTeam } from './roster.js';
+import { awayKit, byId, cleanTeam } from './roster.js';
 import { AIM, CHARGE, RUNUP, SHOTS, VIEW_DELAY, clamp, flight, launch, makeDive, powerAt, rng } from './sim.js';
 
 export const ROUNDS = 5;
@@ -80,7 +80,7 @@ export class Room {
     if (this.phase === 'flight') this.resolve(now);
   }
   // ------------------------------------------------------------ flow
-  toIntro() { this.phase = 'intro'; this.deadline = this.now() + T.INTRO; this.all(this.state()); }
+  toIntro() { this.players[1].team = awayKit(this.players[0].team, this.players[1].team); this.phase = 'intro'; this.deadline = this.now() + T.INTRO; this.all(this.state()); }
   toSetup() {
     const s = this.shooter, now = this.now(); this.seq++; this.phase = 'setup'; this.deadline = now + T.SETUP;
     const st = this.players[s].team, kt = this.players[1 - s].team;

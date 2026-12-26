@@ -68,3 +68,11 @@ export function cleanTeam(t, slot = 0) {
     kit: { a: hex(k.a, d.a), b: hex(k.b, d.b), shorts: hex(k.shorts, d.shorts), socks: hex(k.socks, d.socks), pattern: one(k.pattern, PATTERNS, d.pattern), boots: hex(k.boots, d.boots), gk: hex(k.gk, d.gk), gk2: hex(k.gk2, d.gk2), gloves: hex(k.gloves, d.gloves) },
   };
 }
+
+// Two teams must be easy to tell apart: if the shirts look alike, the second team wears an away shirt (its keeper, boots and gloves stay as chosen).
+const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), near = (p, q) => { const a = rgb(p), b = rgb(q); return Math.hypot((a[0] - b[0]) * 0.9, (a[1] - b[1]) * 1.2, (a[2] - b[2]) * 0.8) < 75; };
+export function sameKit(k, l) { const two = q => [q.a, q.pattern === 'plain' ? q.a : q.b], [a, b] = two(k), [c, d] = two(l); return (near(a, c) && near(b, d)) || (near(a, d) && near(b, c)); }
+export function awayKit(home, team) {
+  if (!sameKit(home.kit, team.kit)) return team; const { a, b, shorts, socks, pattern } = [DEFAULT_KITS[1], DEFAULT_KITS[0]].find(k => !sameKit(home.kit, k));
+  return { ...team, away: true, name: team.name === home.name && team.name === 'Team Blue' ? 'Team Red' : team.name, kit: { ...team.kit, a, b, shorts, socks, pattern } };
+}

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert';
-import { Room, decide, ROUNDS } from '../shared/room.js'; import { flight, launch, makeDive } from '../shared/sim.js'; import { byId, cleanTeam } from '../shared/roster.js';
+import { Room, decide, ROUNDS } from '../shared/room.js'; import { flight, launch, makeDive } from '../shared/sim.js'; import { DEFAULT_KITS, byId, cleanTeam, sameKit } from '../shared/roster.js';
 function mk(script = () => ({})) {
   let t = 0; const sent = [[], []]; const room = new Room({ code: 'ABCDE', now: () => t, send: (s, m) => sent[s].push(structuredClone(m)) });
   room.join(0, { user: 'Ann', rtt: 60 }); room.join(1, { user: 'Bob', rtt: 60 });
@@ -44,3 +44,13 @@ test('sim is deterministic; parried and caught balls never cross the line', () =
     if (i < 50) assert.deepEqual(f, flight(L, d, 0, k)); if (f.touched) { saves++; assert.equal(f.outcome, 'save', 'touched ball went in at ' + i); for (let q = 2; q < f.path.length; q += 3) assert.ok(!(f.path[q] < -200 && Math.abs(f.path[q - 2]) < 3500 && f.path[q - 1] < 2300 && f.path[q] > -1700), 'saved ball inside net ' + i); } } assert.ok(saves > 500);
 });
 test('team input is sanitised', () => { const t = cleanTeam({ user: '<img src=x>', shooters: ['adisa', 'adisa', 'nope'], keeper: 'x', kit: { a: 'red', pattern: 7 }, hair: { adisa: 'curl', __proto__: 'x' } }, 0); assert.equal(t.shooters.length, 3); assert.equal(new Set(t.shooters).size, 3); assert.ok(!/[<>]/.test(t.user)); assert.match(t.kit.a, /^#/); });
+
+test('matching kits: the second team gets an away shirt, and only then', () => {
+  const play = (a, b) => { const x = mk(); x.room.msg(0, { t: 'team', team: a }); x.room.msg(1, { t: 'team', team: b }); const st = x.sent[1].findLast(m => m.t === 'state'); assert.equal(st.phase, 'intro'); assert.deepEqual(st.players, x.sent[0].findLast(m => m.t === 'state').players); return st.players.map(p => p.team); };
+  const home = { name: 'Team Blue', kit: DEFAULT_KITS[0] }, red = { name: 'Reds', kit: { ...DEFAULT_KITS[1], gk: '#e84393', boots: '#25e0ff' } };
+  let [a, b] = play(home, home); assert.equal(a.kit.a, DEFAULT_KITS[0].a); assert.equal(b.kit.a, DEFAULT_KITS[1].a); assert.equal(b.name, 'Team Red'); assert.ok(b.away && !a.away); assert.equal(b.kit.boots, DEFAULT_KITS[0].boots);
+  [a, b] = play(red, red); assert.equal(b.kit.a, DEFAULT_KITS[0].a); assert.equal(b.kit.gk, '#e84393'); assert.equal(b.name, 'Reds');
+  [a, b] = play(home, red); assert.deepEqual(b.kit, red.kit); assert.ok(!b.away);
+  const k = (a, b, pattern) => ({ a, b, pattern }); assert.ok(sameKit(k('#2146b0', '#0b0d14', 'stripes'), k('#101317', '#1246c4', 'halves'))); assert.ok(!sameKit(k('#ffffff', '#c8102e', 'plain'), k('#ffffff', '#c8102e', 'stripes'))); assert.ok(!sameKit(k('#0c7c59', '#ffffff', 'hoops'), k('#1246c4', '#ffffff', 'hoops')));
+});
+test('a rematch starts again from the kit the player picked', () => { const x = mk(); for (const i of [0, 1]) x.room.msg(i, { t: 'team', team: { kit: DEFAULT_KITS[0] } }); assert.ok(x.room.players[1].team.away); x.room.toSelect(); x.room.msg(0, { t: 'team', team: { kit: DEFAULT_KITS[1] } }); x.room.msg(1, { t: 'team', team: { kit: DEFAULT_KITS[0] } }); assert.ok(!x.room.players[1].team.away); assert.equal(x.room.players[1].team.kit.a, DEFAULT_KITS[0].a); });
