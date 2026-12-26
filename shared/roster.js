@@ -50,8 +50,8 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const hex = (v, d) => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : d);
 const one = (v, list, d) => (list.includes(v) ? v : d);
 export const DEFAULT_KITS = [
-  { a: '#1246c4', b: '#ffffff', shorts: '#0d2f8a', socks: '#1246c4', pattern: 'sash', boots: '#ff5a1f', gk: '#17c37b', gk2: '#0a3b2a', gloves: '#e8ff3a' },
-  { a: '#c8102e', b: '#ffd23a', shorts: '#ffffff', socks: '#c8102e', pattern: 'stripes', boots: '#25e0ff', gk: '#ff8a00', gk2: '#3a1500', gloves: '#ffffff' },
+  { a: '#2146b0', b: '#0b0d14', shorts: '#0f1118', socks: '#0f1118', pattern: 'stripes', boots: '#8a4fd0', gk: '#1fb5a0', gk2: '#101316', gloves: '#16191d' },
+  { a: '#c8102e', b: '#ffd23a', shorts: '#ffffff', socks: '#c8102e', pattern: 'stripes', boots: '#25e0ff', gk: '#1fb5a0', gk2: '#101316', gloves: '#16191d' },
 ];
 // Everything a client sends about its team passes through here on the server.
 export function cleanTeam(t, slot = 0) {

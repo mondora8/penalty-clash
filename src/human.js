@@ -158,7 +158,7 @@ export function buildHuman(id, { kit, hair, keeper = false, anim, hd = false, li
     const back = v => ns0[v * 3 + 2] < 0; let y0 = 9, y1 = -9; for (let i = 1; i < ps0.length; i += 3) { y0 = Math.min(y0, ps0[i]); y1 = Math.max(y1, ps0[i]); }
     for (let t = 0; t < idx0.length; t += 3) { let s = 0; for (let k = 0; k < 3; k++) s += ns0[idx0[t + k] * 3 + 2]; const bk = s < 0 ? 1 : 0; for (let k = 0; k < 3; k++) { const v = idx0[t + k], key = v * 2 + bk; let n = seen.get(key); if (n === undefined) { seen.set(key, n = ord.length); ord.push(v); const X = shorts ? 0.27 : 0.42, u = Math.min(1, Math.max(0, 0.5 + (bk ? -1 : 1) * ps0[v * 3] / (2 * X))), vv = (y1 - ps0[v * 3 + 1]) / (y1 - y0); u1.push(bk * 0.5 + 0.004 + u * 0.492, shorts ? 0.75 + vv * 0.25 : vv * 0.748); } idx.push(n); } }
     const g = geo(pick(ps0, ord, 3), pick(ns0, ord, 3), pick(uv0, ord, 2), pick(j0, ord, 4), pick(w0, ord, 4), idx); g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(u1), 2));
-    const m = new THREE.MeshStandardMaterial({ map: kitTex, normalMap: tex('kit_n', false), roughness: 0.78, side: THREE.DoubleSide }); m.normalScale.set(1.1, 1.1); return add(g, m, shorts ? 'shorts' : 'shirt');
+    const m = new THREE.MeshStandardMaterial({ map: kitTex, normalMap: tex('kit_n', false), roughness: 0.6, side: THREE.DoubleSide }); m.normalScale.set(1.1, 1.1); return add(g, m, shorts ? 'shorts' : 'shirt');
   };
   const parts = { shirt: cloth(keeper ? 'shirtLong' : 'shirt', false), shorts: cloth('shorts', true) };
   const bm = new THREE.MeshStandardMaterial({ map: tex('boot_src'), color: new THREE.Color(kit.boots), roughness: 0.34, metalness: 0.05 });

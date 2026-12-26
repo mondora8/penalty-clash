@@ -8,7 +8,7 @@ export class Bot {
   tick() { const n = this.now(); const d = this.q.filter(e => e[0] <= n); if (d.length) { this.q = this.q.filter(e => e[0] > n); d.forEach(e => e[1]()); } }
   on(m) {
     const n = this.now(), L = this.level; if (m.t === 'state') { this.st = m; this.q = [];
-      if (m.phase === 'select') { const c = pick([['#6a1fb0', '#f2f2f2', '#6a1fb0'], ['#0c7c59', '#ffffff', '#ffffff'], ['#101317', '#e0a92e', '#101317'], ['#e4572e', '#16202f', '#16202f']]); this.at(n + 1.5, () => this.send({ t: 'team', team: { name: pick(['Rovers', 'Meteors', 'Union 07', 'Harbour']), shooters: shuffle(SHOOTERS.map(s => s.id)).slice(0, 3), keeper: pick(KEEPERS).id, kit: { a: c[0], b: c[1], shorts: c[2], socks: c[0], pattern: pick(PATTERNS), boots: pick(['#ffe14d', '#ff4d6d', '#f5f5f5']), gk: pick(['#e84393', '#2ec4d6', '#f4d35e']), gk2: '#1b1f2a', gloves: '#ffffff' } } })); }
+      if (m.phase === 'select') { const c = pick([['#6a1fb0', '#f2f2f2', '#6a1fb0'], ['#0c7c59', '#ffffff', '#ffffff'], ['#101317', '#e0a92e', '#101317'], ['#e4572e', '#16202f', '#16202f']]); this.at(n + 1.5, () => this.send({ t: 'team', team: { name: pick(['Rovers', 'Meteors', 'Union 07', 'Harbour']), shooters: shuffle(SHOOTERS.map(s => s.id)).slice(0, 3), keeper: pick(KEEPERS).id, kit: { a: c[0], b: c[1], shorts: c[2], socks: c[0], pattern: pick(PATTERNS), boots: pick(['#ffe14d', '#ff4d6d', '#f5f5f5']), gk: '#1fb5a0', gk2: '#101316', gloves: '#16191d' } } })); }
       if (m.phase === 'intro') this.at(n + 0.4, () => this.send({ t: 'skip' })); if (m.phase === 'end') this.at(n + 2.2, () => this.send({ t: 'again' })); }
     const shoot = this.st?.shooter === 1;
     if (m.t === 'aim' && shoot) {

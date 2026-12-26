@@ -7,7 +7,7 @@ import { pattern, ink } from './kit.js';
 import { DEFAULT_KITS, HAIR, HAIR_NAMES, KEEPERS, PATTERNS, SHOOTERS, byId, cleanTeam } from '../shared/roster.js';
 const $ = s => document.querySelector(s), ui = $('#ui'), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
-const opts = { quality: 'auto', sfx: 0.9, crowd: 0.8, music: 0.5, flick: true, left: false, vibrate: true, level: 1, ...store('pc-opts') }; const team = cleanTeam({ ...(store('pc-team') || { name: 'Team Blue' }) }, 0);
+const opts = { quality: 'auto', sfx: 0.9, crowd: 0.8, music: 0.5, flick: true, left: false, vibrate: true, level: 1, ...store('pc-opts') }; const kept = store('pc-team') || { name: 'Team Blue' }; if (kept.kit?.a === '#1246c4' && kept.kit.b === '#ffffff' && kept.kit.pattern === 'sash' && kept.kit.shorts === '#0d2f8a') delete kept.kit; /* the old default kit, never edited */ const team = cleanTeam({ ...kept }, 0);
 let name = store('pc-name') || 'Player ' + (100 + Math.floor(Math.random() * 900)); const audio = new Audio(); Object.assign(audio.v, { sfx: opts.sfx, crowd: opts.crowd, music: opts.music });
 const E = (html, cls = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; }; let world, match = null, waiting = null, screen = null;
 const input = new Input({ canvas: $('#cv'), zone: $('#zone'), base: $('#base'), knob: $('#knob'), action: $('#act'), punch: $('#punch') }); document.body.dataset.dev = input.device; document.body.classList.toggle('left', opts.left);
