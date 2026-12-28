@@ -44,3 +44,10 @@ test('feet do not slide in follow-throughs, disappointment or celebrations', () 
     for (const c of ['dance1', 'flex', 'airplane', 'skipjump', 'overhead', 'sad', 'happy']) { const a = make(id); a.clip(0, c, { at: at0 }); check(c, a, 0, Math.min(8, clips[c].dur - 0.05), 0.2); }
   }
 });
+test('goalkeeper feet step, plant or leave the grass when he saves, lands and gets up', () => {
+  const men = Object.fromEntries(KEEPERS.map(k => [k.id, make(k.id, true)])); let n = 0; for (const { k, d, f } of kicks(110)) {
+    if (!d) continue; n++; const a = men[k.id].clear(), t0 = 10 + d.t0; a.add({ t0: 0, fn: guard(() => d.kx, 0.2, () => 10, 1) }).add({ t0: t0 - 0.12, fn: save({ d, z: 0.2, strike: 10, con: f.con, held: f.held, up: { t: 12 } }), fade: 0.12, dive: 1 });
+    const who = `${k.id} ${d.kind} #${n}`, go = slide(a, t0 - 0.2, 11.9), up = slide(a, 11.9, 13.5); assert.ok(go.path < 0.4, `${who}: feet slide ${go.path.toFixed(2)} m in the save`); assert.ok(up.path < 0.12, `${who}: feet slide ${up.path.toFixed(2)} m getting up`); assert.ok(Math.min(go.under, up.under) > -0.03, `${who}: foot ${Math.min(go.under, up.under).toFixed(3)} m under the grass`); assert.ok(up.planted > 0.6, who + ': never stands on his feet');
+  }
+  assert.ok(n > 60);
+});

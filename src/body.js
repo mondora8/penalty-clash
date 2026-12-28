@@ -94,9 +94,9 @@ export function plant(rig, name, lt, cache, motion = 1) {
 const tilt = new THREE.Quaternion();
 export function put(rig, S, f, o = { keep: 1 }) {
   const e = rig.ix[S + 'ToeBase'], a = rig.ix[S + 'Foot'], off = rig.off[e], q = f.q.clone(), want = off.clone().applyQuaternion(rig.B[a].copy(q).multiply(rig.A[a])).add(f.a), goal = f.a.clone(), hip = joint(rig, S + 'UpLeg'), R = (rig.off[rig.ix[S + 'Leg']].length() + rig.off[a].length()) * 0.996;
-  const at = th => { q.copy(f.q).multiply(tilt.setFromAxisAngle(AX, th)); goal.copy(off).applyQuaternion(rig.B[a].copy(q).multiply(rig.A[a])).negate().add(want); return goal.distanceTo(hip) <= R; };
-  if (goal.distanceTo(hip) > R) { let lo = 0, hi = 0.95; if (at(hi)) for (let i = 0; i < 9; i++) { const m = (lo + hi) / 2; if (at(m)) hi = m; else lo = m; } at(hi); }
-  leg(rig, S, goal, q, o); for (let i = 0; i < 4; i++) { const d = want.clone().sub(rig.X[e]); if (d.lengthSq() < 1e-6) break; goal.add(d); leg(rig, S, goal, q, o); }
+  const hold = o.hold ?? 1, at = th => /* hold fades out as a foot leaves the grass */ { q.copy(f.q).multiply(tilt.setFromAxisAngle(AX, th)); goal.copy(off).applyQuaternion(rig.B[a].copy(q).multiply(rig.A[a])).negate().add(want); return goal.distanceTo(hip) <= R; };
+  if (goal.distanceTo(hip) > R) { let lo = 0, hi = 0.95; if (at(hi)) for (let i = 0; i < 9; i++) { const m = (lo + hi) / 2; if (at(m)) hi = m; else lo = m; } at(hi * hold); }
+  leg(rig, S, goal, q, o); for (let i = 0; i < 4; i++) { const d = want.clone().sub(rig.X[e]); if (d.lengthSq() < 1e-6) break; goal.addScaledVector(d, hold); leg(rig, S, goal, q, o); }
 }
 // Lower the hips just enough for both legs to reach their feet, so that a standing foot is never dragged along.
 export function reach(rig, fs) {
