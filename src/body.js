@@ -64,11 +64,14 @@ export function clean() { // remove capture noise once, at load
   }
 }
 const tmpP = new Pose();
-const toes = (rig, name, tt) => { tmpP.sample(name, tt); const k = rig.hipH / 0.95, px = tmpP.p[0] * k, pz = tmpP.p[2] * k; tmpP.p[0] = tmpP.p[2] = 0; fk(rig, tmpP); return sides.map(([S]) => { const q = joint(rig, S + 'ToeBase'); return [q.x, q.y, q.z, px, pz]; }); };
+const yawOf = q => Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
+const toes = (rig, name, tt) => { const keep = [rig.X, rig.W, rig.B].map(l => l.map(x => x.clone())); /* the live pose is put back afterwards */ tmpP.sample(name, tt); const k = rig.hipH / 0.95, px = tmpP.p[0] * k, pz = tmpP.p[2] * k; tmpP.p[0] = tmpP.p[2] = 0; fk(rig, tmpP); const r = sides.map(([S]) => { const q = joint(rig, S + 'ToeBase'); return [q.x, q.y, q.z, px, pz, yawOf(rig.W[rig.ix[S + 'Foot']])]; }); [rig.X, rig.W, rig.B].forEach((l, i) => l.forEach((x, j) => x.copy(keep[i][j]))); return r; };
 function plantsOf(rig, name) { // when each foot carries weight: slow and low
   const c = clips[name]; if (c.plants) return c.plants; const n = c.loop ? (c.n - 1) * 2 : c.n, k = rig.hipH / 0.95, sp = c.speed || 0, F = []; for (let i = 0; i < n; i++) F.push(toes(rig, name, i / 30)); c.plants = [0, 1].map(f => {
     const pos = i => { const q = F[clamp(i, 0, n - 1)][f]; return [q[0] / k + q[3] / k, q[1] / k, q[2] / k + q[4] / k + sp * i / 30]; }; const ys = F.map(q => q[f][1] / k).sort((a, b) => a - b), low = ys[Math.floor(n * 0.08)], on = [], sp2 = []; for (let i = 0; i < n; i++) { const a = pos(i - 1), b = pos(i + 1), dt = (Math.min(i + 1, n - 1) - Math.max(i - 1, 0)) / 30; const hs = Math.hypot(b[0] - a[0], b[2] - a[2]) / dt; sp2.push(hs); on.push(hs < 0.75 && Math.abs(b[1] - a[1]) / dt < 0.6 && pos(i)[1] < low + 0.055); }
-    for (let i = 1; i < n - 2; i++) if (on[i - 1] && !on[i] && (on[i + 1] || on[i + 2])) on[i] = true; const r = []; for (let i = 0; i < n; i++) if (on[i]) { let e = i; while (e + 1 < n && on[e + 1]) e++; if (e - i >= 2 && !(c.loop && (i === 0 || i >= c.n - 1))) r.push([i / 30, e / 30]); i = e; } r.low = low; r.v = sp2; return r; }); c.plants.low = Math.min(c.plants[0].low, c.plants[1].low); return c.plants;
+    // running and skipping: a footfall is where a swinging foot brakes sharply next to the grass
+    for (let i = 1; i < n - 1; i++) { const m = sp2[i], pk = Math.min(Math.max(...sp2.slice(Math.max(0, i - 7), i + 1)), Math.max(...sp2.slice(i, i + 8))); if (m > sp2[i - 1] || m > sp2[i + 1] || pk < 2 || m > pk * 0.45 || pos(i)[1] > low + 0.06) continue; const top = m + (pk - m) * 0.3, ok = j => j >= 0 && j < n && sp2[j] < top && pos(j)[1] < low + 0.075; on[i] = true; for (const d of [-1, 1]) for (let j = i + d; Math.abs(j - i) <= 3 && ok(j); j += d) on[j] = true; if (!on[i - 1] && !on[i + 1]) on[sp2[i - 1] < sp2[i + 1] ? i - 1 : i + 1] = true; }
+    for (let i = 1; i < n - 2; i++) if (on[i - 1] && !on[i] && (on[i + 1] || on[i + 2])) on[i] = true; const r = []; for (let i = 0; i < n; i++) if (on[i]) { let e = i; while (e + 1 < n && on[e + 1]) e++; if (e - i >= 1 && !(c.loop && (i === 0 || i >= c.n - 1))) r.push([i / 30, e / 30]); i = e; } r.low = low; r.turn = F.map((q, i) => { const a = F[Math.max(0, i - 1)][f][5], b = F[Math.min(n - 1, i + 1)][f][5]; return Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) * 15; }); r.turn = r.turn.map((_, i) => Math.max(...r.turn.slice(Math.max(0, i - 2), i + 3))); return r; }); c.plants.low = Math.min(c.plants[0].low, c.plants[1].low); return c.plants;
 }
 // Feet for a captured clip: each planted foot is pinned to one spot on the grass until it lifts again. Expects fk() to have run.
 export function plant(rig, name, lt, cache, motion = 1) {
@@ -78,13 +81,29 @@ export function plant(rig, name, lt, cache, motion = 1) {
   return sides.map(([S], f) => {
     const a = joint(rig, S + 'Foot'), e = joint(rig, S + 'ToeBase'), q = rig.W[rig.ix[S + 'Foot']].clone(), o = { a: a.clone(), q, on: 0 };
     for (const iv of P[f]) for (const u of c.loop ? [tt, tt + Lp] : [tt]) if (u >= iv[0] && u <= iv[1]) {
-      const mid = (iv[0] + iv[1]) / 2, id = name + f + mid; if (!cache[id]) { const X = rig.X.map(x => x.clone()), W = rig.W.map(x => x.clone()), B = rig.B.map(x => x.clone()); cache[id] = toes(rig, name, mid)[f]; X.forEach((x, j) => { rig.X[j].copy(x); rig.W[j].copy(W[j]); rig.B[j].copy(B[j]); }); }
-      const l = cache[id], w = sm((u - iv[0]) / 0.07 + (iv[0] === 0 ? 1 : 0)) * sm((iv[1] - u) / 0.07 + (iv[1] >= Lp && !c.loop ? 1 : 0)); o.a.x += (l[0] + l[3] * motion - px - e.x) * w; o.a.z += (l[2] + l[4] * motion + sp * (mid - u) - pz - e.z) * w; o.on = w; o.a.y += (rig.toeH - e.y) * w;
+      const mid = (iv[0] + iv[1]) / 2, id = name + f + mid; cache[id] ??= toes(rig, name, mid)[f];
+      const l = cache[id], ez = Math.min(0.07, (iv[1] - iv[0]) * 0.28), w = sm((u - iv[0]) / ez + (iv[0] === 0 ? 1 : 0)) * sm((iv[1] - u) / ez + (iv[1] >= Lp && !c.loop ? 1 : 0)); o.a.x += (l[0] + l[3] * motion - px - e.x) * w; o.a.z += (l[2] + l[4] * motion + sp * (mid - u) - pz - e.z) * w; o.on = w; o.a.y += (rig.toeH - e.y) * w;
     }
-    const fr = clamp(tt * 30, 0, P[f].v.length - 1.001), i0 = Math.floor(fr), sv = lerp(P[f].v[i0], P[f].v[i0 + 1], fr - i0) * motion; o.a.y += Math.max(0, 0.03 * sm((sv - 0.4) / 0.8) - (e.y - rig.toeH)) * (1 - o.on); // a travelling foot clears the grass
-    ground(rig, o, S); return o;
+    const fr = clamp(tt * 30, 0, P[f].turn.length - 1.001), i0 = Math.floor(fr), spin = sm((lerp(P[f].turn[i0], P[f].turn[i0 + 1], fr - i0) - 0.5) / 0.9) * o.on; // a foot that turns while it stands pivots on the ball, heel up
+    if (spin > 0) { const off = rig.off[rig.ix[S + 'ToeBase']]; o.a.add(t1.copy(off).applyQuaternion(o.q)); o.q.multiply(q1.setFromAxisAngle(AX, 0.13 * spin)); o.a.sub(t1.copy(off).applyQuaternion(o.q)); }
+    ground(rig, o, S, 0.032 * sm((1 - o.on) * 7)); return o; // a foot is either pinned or clear of the grass, never skimming it
   });
 }
-export function ground(rig, o, S) { // neither heel nor toes may go under the grass
-  const e = rig.ix[S + 'ToeBase']; t1.copy(rig.off[e]).applyQuaternion(o.q); t2.set(0, -rig.footH, -0.045).applyQuaternion(o.q); const lo = Math.min(o.a.y + t1.y - rig.toeH, o.a.y + t2.y); if (lo < 0) o.a.y -= lo; o.a.y = Math.max(0.055, o.a.y);
+// Put a foot exactly where it belongs. When the leg is too short for a flat foot the heel peels up while the toes stay down;
+// if the ankle limit turned the boot, the ankle moves so that the toes still land on their spot.
+const tilt = new THREE.Quaternion();
+export function put(rig, S, f, o = { keep: 1 }) {
+  const e = rig.ix[S + 'ToeBase'], a = rig.ix[S + 'Foot'], off = rig.off[e], q = f.q.clone(), want = off.clone().applyQuaternion(rig.B[a].copy(q).multiply(rig.A[a])).add(f.a), goal = f.a.clone(), hip = joint(rig, S + 'UpLeg'), R = (rig.off[rig.ix[S + 'Leg']].length() + rig.off[a].length()) * 0.996;
+  const at = th => { q.copy(f.q).multiply(tilt.setFromAxisAngle(AX, th)); goal.copy(off).applyQuaternion(rig.B[a].copy(q).multiply(rig.A[a])).negate().add(want); return goal.distanceTo(hip) <= R; };
+  if (goal.distanceTo(hip) > R) { let lo = 0, hi = 0.95; if (at(hi)) for (let i = 0; i < 9; i++) { const m = (lo + hi) / 2; if (at(m)) hi = m; else lo = m; } at(hi); }
+  leg(rig, S, goal, q, o); for (let i = 0; i < 4; i++) { const d = want.clone().sub(rig.X[e]); if (d.lengthSq() < 1e-6) break; goal.add(d); leg(rig, S, goal, q, o); }
+}
+// Lower the hips just enough for both legs to reach their feet, so that a standing foot is never dragged along.
+export function reach(rig, fs) {
+  let drop = 0; for (const [i, [S]] of sides.entries()) { const h = joint(rig, S + 'UpLeg'), f = fs[i].a, R = (rig.off[rig.ix[S + 'Leg']].length() + rig.off[rig.ix[S + 'Foot']].length()) * 0.992, xz = Math.hypot(h.x - f.x, h.z - f.z); drop = Math.max(drop, h.y - f.y - Math.sqrt(Math.max(0, R * R - xz * xz))); }
+  drop = Math.min(drop, 0.04); // the heel does the rest
+  if (drop > 0) for (const x of rig.X) x.y -= drop;
+}
+export function ground(rig, o, S, clear = 0) { // neither heel nor toes may go under the grass
+  const e = rig.ix[S + 'ToeBase']; t1.copy(rig.off[e]).applyQuaternion(o.q); t2.set(0, -rig.footH, -0.045).applyQuaternion(o.q); const lo = Math.min(o.a.y + t1.y - rig.toeH, o.a.y + t2.y); if (lo < clear) o.a.y += clear - lo; o.a.y = Math.max(0.055, o.a.y);
 }

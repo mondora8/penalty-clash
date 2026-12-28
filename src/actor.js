@@ -1,7 +1,7 @@
 // A player on the pitch. All motion is a function of time: live play and slow-motion replay evaluate the same code.
 import * as THREE from 'three';
 import { Pose, clips, commit, fk, initRig, lift, look, lowest, place } from './anim.js';
-import { arm, flat, ground, leg, plant, quat, stand, start, toPose, v } from './body.js';
+import { arm, flat, ground, leg, plant, put, quat, reach, stand, start, toPose, v } from './body.js';
 import { chestBall, wrap as wrapBall } from './keeper.js';
 import { clamp, lerp } from '../shared/sim.js';
 export { guard, save, GETUP } from './keeper.js';
@@ -11,6 +11,10 @@ const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1), a1 = new V3
 const env = (o, t) => sm((t - o.t0) / (o.in ?? 0.25)) * (1 - sm((t - o.t1) / (o.out ?? 0.3)));
 const sides = [['Left', 1], ['Right', -1]];
 
+// a run gathers speed, holds it and slows down again
+const pace = (d, v) => { const ramp = 0.6, top = Math.min(v, d / ramp || 0.01); return { v: top, ramp, dur: d / top + ramp }; };
+const gone = (s, t) => { t = clamp(t, 0, s.dur); const { v, ramp: r, dur: T } = s; return t < r ? v * t * t / (2 * r) : t < T - r ? v * (t - r / 2) : s.d - v * (T - t) ** 2 / (2 * r); };
+
 export class Actor {
   constructor(h) { this.h = h; this.rig = h.rig; initRig(h.rig); this.group = h.group; this.clear(); this.pool = Array.from({ length: 6 }, () => new Pose()); this.root = { x: 0, z: 0, yaw: 0 }; this.scale = h.rig.hipH / 0.95; this.footC = {}; this.pins = {}; this.ballC = null; this.ballW = new V3(); }
   clear() { this.segs = []; this.over = []; this.face = []; this.looks = []; this.tells = []; return this; }
@@ -18,7 +22,7 @@ export class Actor {
   add(s) { while (this.segs.length && this.segs.at(-1).t0 >= s.t0) this.segs.pop(); this.segs.push({ fade: 0.25, rate: 1, off: 0, x: 0, z: 0, yaw: 0, ...s }); return this; }
   clip(t0, name, o = {}) { const r = o.at || (this.segs.length ? this.facing(t0) : { x: 0, z: 0, yaw: 0 }); return this.add({ t0, clip: name, x: r.x, z: r.z, yaw: o.yaw ?? r.yaw, ...o }); }
   run(t0, to, o = {}) { // travel to a point with a gait matched to the ground speed
-    const r = this.facing(t0), d = Math.hypot(to.x - r.x, to.z - r.z), v = o.speed || 5.2, name = o.clip || (v > 4.6 ? 'run' : v > 2.2 ? 'jog' : 'walk'), sp = clips[name].speed * this.scale; return this.add({ t0, clip: name, rate: v / sp, x: r.x, z: r.z, tx: to.x, tz: to.z, dur: d / v, yaw: Math.atan2(to.x - r.x, to.z - r.z), fade: o.fade ?? 0.3, travel: true });
+    const r = this.facing(t0), d = Math.hypot(to.x - r.x, to.z - r.z), v = o.speed || 5.2, name = o.clip || (v > 4.6 ? 'run' : v > 2.2 ? 'jog' : 'walk'), sp = clips[name].speed * this.scale; return this.add({ t0, clip: name, rate: v / sp, x: r.x, z: r.z, tx: to.x, tz: to.z, d, ...pace(d, v), stride: sp, yaw: Math.atan2(to.x - r.x, to.z - r.z), fade: o.fade ?? 0.3, travel: true });
   }
   endOf(i = -1) { const s = this.segs.at(i); return s.t0 + (s.dur ?? (clips[s.clip]?.dur ?? 1) / s.rate); }
   hands(kind, t0, t1, o = {}) { this.over.push({ kind, t0, t1, ...o }); return this; }
@@ -26,20 +30,20 @@ export class Actor {
   lookAt(t0, t1, f, w = 0.8) { this.looks.push({ t0, t1, f, w, in: 0.3, out: 0.4 }); return this; }
   // ---- evaluation
   seg(i, t, out, depth = 0) {
-    const s = this.segs[i], root = { x: s.x, z: s.z, yaw: s.yaw, g: s.air ? 0 : 1, free: s.free ? 1 : 0 }; let lt = Math.max(0, (t - s.t0)) * s.rate; if (s.warp) lt = s.warp(lt); lt += s.off;
+    const s = this.segs[i], root = { x: s.x, z: s.z, yaw: s.yaw, g: s.air ? 0 : 1, free: s.free ? 1 : 0 }; let lt = Math.max(0, (t - s.t0)) * s.rate; if (s.travel) lt = gone(s, t - s.t0) / s.stride; if (s.warp) lt = s.warp(lt); lt += s.off; // strides follow the ground covered
     if (s.fn) s.fn(t, this, out, root); else {
       out.sample(s.clip, lt); const c = Math.cos(s.yaw), n = Math.sin(s.yaw), k = /^idle/.test(s.clip) ? 0 : this.scale * (s.motion ?? 1), px = out.p[0] * k, pz = out.p[2] * k; root.x += px * c + pz * n; root.z += -px * n + pz * c; out.p[0] = out.p[2] = 0;
       const rig = this.rig; if (/^idle/.test(s.clip)) { stand(rig, out, s.clip === 'idle2'); root.g = 0; root.free = 1; }
-      else { fk(rig, out); this.tuck(); if (s.air) lift(rig, Math.max(0, -lowest(rig))); else for (const [i, f] of plant(rig, s.clip, lt, this.pins, s.motion ?? 1).entries()) leg(rig, sides[i][0], f.a, f.q, { keep: 1 }); toPose(rig, out); root.g = 0; root.free = 1; }
-      if (s.travel) { const u = clamp((t - s.t0) / s.dur, 0, 1), e = u; root.x += (s.tx - s.x) * e; root.z += (s.tz - s.z) * e; }
+      else { fk(rig, out); this.tuck(); if (s.air) lift(rig, Math.max(0, -lowest(rig))); else { const F = plant(rig, s.clip, lt, this.pins, s.motion ?? 1); reach(rig, F.map((f, i) => f.on > 0 ? f : F[1 - i])); F.forEach((f, i) => put(rig, sides[i][0], f)); } toPose(rig, out); root.g = 0; root.free = 1; }
+      if (s.travel) { const e = s.d ? gone(s, t - s.t0) / s.d : 1; root.x += (s.tx - s.x) * e; root.z += (s.tz - s.z) * e; }
     }
-    if (i > 0 && t < s.t0 + s.fade && depth < 4) { const w = sm((t - s.t0) / s.fade), o = this.pool[depth], r = this.seg(i - 1, t, o, depth + 1), step = !s.air && !s.dive && !this.segs[i - 1].air && s.fade >= 0.2, A = step && this.feet(o, r), B = step && this.feet(out, root); o.mix(out, w); out.copy(o); root.x = lerp(r.x, root.x, w); root.z = lerp(r.z, root.z, w); root.yaw = r.yaw + wrap(root.yaw - r.yaw) * w; root.g = lerp(r.g, root.g, w); root.free = lerp(r.free, root.free, w); if (step) this.restep(out, root, A, B, w); }
+    if (i > 0 && t < s.t0 + s.fade && depth < 4) { const w = sm((t - s.t0) / s.fade), o = this.pool[depth], r = this.seg(i - 1, t, o, depth + 1), step = !s.air && !s.dive && s.fade >= 0.2, A = step && this.feet(o, r), B = step && this.feet(out, root); o.mix(out, w); out.copy(o); root.x = lerp(r.x, root.x, w); root.z = lerp(r.z, root.z, w); root.yaw = r.yaw + wrap(root.yaw - r.yaw) * w; root.g = lerp(r.g, root.g, w); root.free = lerp(r.free, root.free, w); if (step) this.restep(out, root, A, B, w); }
     return root;
   }
   // Changing from one movement to the next moves the feet by stepping, left then right, never by sliding both across the grass.
   feet(pose, r) { const rig = this.rig; fk(rig, pose, pose.p[1] * rig.hipH); q2.setFromAxisAngle(Y, r.yaw); return sides.map(([S]) => { const j = rig.ix[S + 'Foot']; return { p: rig.X[j].clone().applyQuaternion(q2).add(a1.set(r.x, 0, r.z)), q: rig.W[j].clone().premultiply(q2) }; }); }
   restep(out, root, A, B, w) {
-    const rig = this.rig; fk(rig, out, out.p[1] * rig.hipH); const inv = new Q4().setFromAxisAngle(Y, -root.yaw); for (const [i, [S]] of sides.entries()) { const u = i ? sm((w - 0.35) / 0.65) : sm(w / 0.65), far = Math.hypot(A[i].p.x - B[i].p.x, A[i].p.z - B[i].p.z), f = { a: A[i].p.clone().lerp(B[i].p, u), q: A[i].q.clone().slerp(B[i].q, u) }; f.a.y += Math.sin(Math.PI * u) * Math.min(0.07, far * 0.35); f.a.x -= root.x; f.a.z -= root.z; f.a.applyQuaternion(inv); f.q.premultiply(inv); ground(rig, f, S); leg(rig, S, f.a, f.q, { keep: 1 }); } toPose(rig, out);
+    const rig = this.rig; fk(rig, out, out.p[1] * rig.hipH); const inv = new Q4().setFromAxisAngle(Y, -root.yaw), F = []; for (const [i, [S]] of sides.entries()) { const l = clamp(i ? (w - 0.4) / 0.6 : w / 0.6, 0, 1), u = sm((l - 0.15) / 0.7), far = Math.hypot(A[i].p.x - B[i].p.x, A[i].p.z - B[i].p.z), f = { a: A[i].p.clone().lerp(B[i].p, u), q: A[i].q.clone().slerp(B[i].q, u) }; const up = Math.min(0.07, 0.03 + far * 0.2) * sm(far / 0.03) * sm(l / 0.15) * sm((1 - l) / 0.15); f.a.x -= root.x; f.a.z -= root.z; f.a.applyQuaternion(inv); f.q.premultiply(inv); ground(rig, f, S, up); F.push(f); } reach(rig, F); F.forEach((f, i) => put(rig, sides[i][0], f)); toPose(rig, out);
   }
   index(t) { let i = this.segs.length - 1; while (i > 0 && this.segs[i].t0 > t) i--; return i; }
   facing(t) { const p = this.pool[5], r = this.seg(this.index(t), t, p); q1.set(p.q[0], p.q[1], p.q[2], p.q[3]); a1.set(0, 0, 1).applyQuaternion(q1); return { x: r.x, z: r.z, yaw: r.yaw + Math.atan2(a1.x, a1.z) }; }
@@ -76,6 +80,6 @@ const HANDS = {
 
 // ------------------------------------------------------------------ authored full-body motion
 export const kneel = (at, t0, lean = 1) => (t, me, out, root) => { // sink to both knees and sit back on the heels
-  const rig = me.rig, k = sm((t - t0) / 0.7), s = me.scale; root.x = at.x; root.z = at.z; root.yaw = at.yaw; root.g = 0; root.free = 1; start(rig, out, quat(lerp(0.02, 0.1, k) + 0.25 * Math.sin(k * Math.PI)), [0.08 * lean * k, 0.1 * lean * k, 0.08 * lean * k, 0.03 * k, 0.08 * lean * k], v(0, lerp(rig.hipH * 0.984, 0.5 * s, k), -0.05 * k));
-  for (const [S, d] of sides) { leg(rig, S, v(d * 0.125 * s, lerp(rig.footH, 0.085, k) + Math.sin(k * Math.PI) * 0.03, lerp(0, -0.4 * s, k)), flat(d * 0.16 * (1 - k), 1.2 * k)); arm(rig, S, v(d * 0.2, rig.X[rig.ix[S + 'Arm']].y - 0.5, 0.12).lerp(v(d * 0.17, 0.6 * s, 0.24), k), v(d, -0.2, -0.6)); } toPose(rig, out);
+  const rig = me.rig, k = sm((t - t0) / 0.7), s = me.scale; root.x = at.x; root.z = at.z; root.yaw = at.yaw; root.g = 0; root.free = 1; start(rig, out, quat(lerp(0.02, 0.1, k) + 0.25 * Math.sin(k * Math.PI)), [0.08 * lean * k, 0.1 * lean * k, 0.08 * lean * k, 0.03 * k, 0.08 * lean * k], v(0, lerp(rig.hipH * 0.984, 0.5 * s, k), 0.34 * s * k)); // the knees come forward to the grass over toes that stay where they were
+  for (const [S, d] of sides) { const toe = v(0, 0, 0).copy(rig.off[rig.ix[S + 'ToeBase']]), q = flat(d * 0.16, 1.2 * k), a = v(d * 0.118, rig.footH, -0.012).add(v(0, 0, 0).copy(toe).applyQuaternion(flat(d * 0.16))); a.y = rig.toeH; put(rig, S, { a: a.sub(toe.applyQuaternion(q)), q }); arm(rig, S, v(d * 0.2, rig.X[rig.ix[S + 'Arm']].y - 0.5, 0.12).lerp(v(d * 0.17, 0.6 * s, 0.24 + 0.34 * s), k), v(d, -0.2, -0.6)); } toPose(rig, out);
 };
