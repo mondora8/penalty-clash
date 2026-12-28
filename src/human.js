@@ -84,13 +84,15 @@ export class Rig {
     this.B = joints.map(() => new Q4()); this.X = joints.map(() => new V3());
     // finger curl axes (rest space)
     this.fing = []; for (const S of ['Left', 'Right']) {
-      const h = this.names.indexOf(S + 'Hand'), at = n => this.heads[this.names.indexOf(S + 'Hand' + n)], a = at('Index1').clone().sub(this.heads[h]), b = at('Pinky1').clone().sub(this.heads[h]), palm = a.clone().cross(b).normalize(); if (S === 'Right') palm.negate();
+      const h = this.names.indexOf(S + 'Hand'), at = n => this.heads[this.names.indexOf(S + 'Hand' + n)], a = at('Index1').clone().sub(this.heads[h]), b = at('Pinky1').clone().sub(this.heads[h]), palm = a.clone().cross(b).normalize(); if (S === 'Left') palm.negate(); // out of the palm, not the back of the hand: fingers flex toward it
       this[S + 'Palm'] = palm; this[S + 'Fwd'] = a.add(b).normalize();
-      for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const i = this.names.indexOf(S + 'Hand' + f + k); if (i < 0) continue; const dir = this.tails[i].clone().sub(this.heads[i]).normalize(); this.fing.push({ i, S, f, k, ax: dir.clone().cross(palm).normalize(), sp: palm.clone().multiplyScalar(S === 'Left' ? 1 : -1) }); }
+      for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) for (let k = 1; k <= 3; k++) { const i = this.names.indexOf(S + 'Hand' + f + k); if (i < 0) continue; const dir = this.tails[i].clone().sub(this.heads[i]).normalize(); this.fing.push({ i, S, f, k, ax: dir.clone().cross(palm).normalize(), sp: palm.clone().multiplyScalar(S === 'Left' ? -1 : 1) }); }
     }
     this.curl = { Left: 0.3, Right: 0.3 };
   }
 }
+
+export const buildRig = (id, anim) => new Rig(points(id), anim.h.joints, anim.h.parents);
 
 // ------------------------------------------------------------------ materials
 const matCache = new Map(); const cached = (k, f) => { let m = matCache.get(k); if (!m) matCache.set(k, m = f()); return m; };

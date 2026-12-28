@@ -99,7 +99,7 @@ export class Room {
     this.winner = decide(this.hist); c.tEnd = c.strike + c.result.tArr + 1.3; this.phase = 'react'; this.deadline = c.strike + c.result.tArr + (goal ? T.REACT_GOAL : T.REACT);
     this.all(this.resultMsg());
   }
-  resultMsg() { const c = this.cur, r = c.result; return { t: 'result', seq: this.seq, strike: c.strike, outcome: r.outcome, path: r.path, ev: r.ev, tArr: r.tArr, held: r.held, dive: c.dive ?? null, kx: c.kx, speed: c.shot.speed, type: c.req.type, score: this.score(), hist: this.hist, winner: this.winner, slot: this.shooter, until: this.deadline, now: this.now() }; }
+  resultMsg() { const c = this.cur, r = c.result; return { t: 'result', seq: this.seq, strike: c.strike, outcome: r.outcome, path: r.path, ev: r.ev, tArr: r.tArr, held: r.held, con: r.con, dive: c.dive ?? null, kx: c.kx, speed: c.shot.speed, type: c.req.type, score: this.score(), hist: this.hist, winner: this.winner, slot: this.shooter, until: this.deadline, now: this.now() }; }
   next() {
     if (this.winner >= 0) return this.finish(this.winner, 'score');
     this.kick++; this.toSetup();

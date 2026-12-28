@@ -78,14 +78,23 @@ export function handsAt(d, t) {
   return { x: lerp(d.kx, d.hx + (d.kind === 'dive' ? d.side * Math.min(0.25, over * 0.9) : 0), e), y, e };
 }
 const segDist = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, l = vx * vx + vy * vy, u = l ? clamp(((px - ax) * vx + (py - ay) * vy) / l, 0, 1) : 0; return [Math.hypot(px - ax - vx * u, py - ay - vy * u), u]; };
+export const TOUCH = G.BR + 0.1; // ball radius + half a glove: closer than this, leather meets latex
+// Collision of the ball with the goalkeeper at the moment it reaches the gloves' plane. The gloves (or the trailing leg)
+// steer from where the dive carries them toward the ball, as far as the keeper's arms allow; only a real overlap counts.
+// Returns the glove position the players see, and hit = true when it met the ball.
 export function saveTest(d, k, kx, bx, by, t) {
-  const hand = clamp((k.handling - 70) / 30, 0, 1), ref = clamp((k.reflexes - 70) / 30, 0, 1);
-  if (!d || t < d.t0) { const [q] = segDist(bx, by, kx, 0.2, kx, 1.65), r = 0.27; return q < r ? { m: 1 - q / r, u: 0.6, hx: bx, hy: by } : null; }
+  const hand = clamp((k.handling - 70) / 30, 0, 1), ref = clamp((k.reflexes - 70) / 30, 0, 1); let best = null;
+  const limb = (part, ax, ay, ex, ey, r0, r1, u1) => {
+    const [q, u] = segDist(bx, by, ax, ay, ex, ey), r = lerp(r0, r1, u), px = lerp(ax, ex, u), py = lerp(ay, ey, u), go = q > 1e-6 ? Math.min(1, Math.max(0, r - TOUCH) / q) : 1;
+    const x = lerp(px, bx, go), y = lerp(py, by, go), hit = Math.hypot(bx - x, by - y) < Math.min(TOUCH, r), m = 1 - q / r;
+    if (!best || m > best.m) best = { hit, part, m, u: u1 ?? u, x, y, leg: part === 'leg' };
+  };
+  if (!d || t < d.t0) { limb(by < 0.5 ? 'leg' : 'body', kx, 0.2, kx, 1.65, 0.27, 0.27, 0.6); best.leg = false; return best; }
   const h = handsAt(d, t), assist = lerp(0.16, 0.34, ref) * h.e; h.y += clamp(by - h.y, -assist, assist); if (d.kind !== 'dive') h.x += clamp(bx - h.x, -0.3, 0.3) * h.e;
   const cx = d.kind === 'dive' ? lerp(kx, h.x, 0.52) : lerp(kx, h.x, 0.4), cy = d.kind === 'dive' ? lerp(0.95, clamp(h.y * 0.8, 0.3, 1.5), h.e) : d.kind === 'low' ? 0.5 : d.kind === 'jump' ? 1.2 : 0.95;
-  const rh = lerp(0.35, 0.42, hand) + (d.grab ? -0.03 : 0.02); let [q, u] = segDist(bx, by, cx, cy, h.x, h.y), r = lerp(0.27, rh, u), best = q < r ? { m: 1 - q / r, u, hx: h.x, hy: h.y } : null;
-  const [ql] = segDist(bx, by, cx, cy, lerp(kx, h.x, 0.14), 0.16); if (ql < 0.2 && (!best || 1 - ql / 0.2 > best.m)) best = { m: 1 - ql / 0.2, u: 0, hx: h.x, hy: h.y, leg: 1 };
-  if (d.kind !== 'dive') { const [qb] = segDist(bx, by, h.x * 0.5 + kx * 0.5, 0.2, h.x * 0.5 + kx * 0.5, 1.7); if (qb < 0.33 && (!best || 1 - qb / 0.33 > best.m)) best = { m: 1 - qb / 0.33, u: 0.8, hx: bx, hy: by }; }
+  limb('hands', cx, cy, h.x, h.y, 0.27, lerp(0.35, 0.42, hand) + (d.grab ? -0.03 : 0.02));
+  limb('leg', cx, cy, lerp(kx, h.x, 0.14), 0.16, 0.2, 0.2, 0);
+  if (d.kind !== 'dive') { const x = h.x * 0.5 + kx * 0.5; limb('body', x, 0.2, x, 1.7, 0.33, 0.33, 0.8); }
   return best;
 }
 
@@ -102,7 +111,7 @@ function hitPost(b, ev, t) { // vertical posts and the bar, as cylinders
 }
 // Runs the whole ball flight. dive may be null (keeper frozen at kx).
 export function flight(shot, dive, kx, k, T = 3.2) {
-  const r = rng(shot.seed ^ 0x5bd1e995), b = { ...shot }, dt = 1 / 240, every = 240 / G.FPS, path = [], ev = []; let outcome = null, held = null, tArr = null, touched = 0, inNet = false, bounces = 0;
+  const r = rng(shot.seed ^ 0x5bd1e995), b = { ...shot }, dt = 1 / 240, every = 240 / G.FPS, path = [], ev = []; let outcome = null, held = null, tArr = null, touched = 0, con = null, inNet = false, bounces = 0;
   const n = Math.round(T / dt);
   for (let i = 0; i <= n; i++) {
     const t = i * dt; if (i % every === 0) path.push(Math.round(b.x * 1000), Math.round(b.y * 1000), Math.round(b.z * 1000));
@@ -111,7 +120,8 @@ export function flight(shot, dive, kx, k, T = 3.2) {
     if (tArr === null && pz > G.KZ && b.z <= G.KZ) {
       tArr = t; const s = saveTest(dive, k, kx, b.x, b.y, t);
       const onTarget = Math.abs(b.x) < G.HW + 0.35 && b.y < G.H + 0.4;
-      if (s && onTarget) {
+      if (onTarget) con = { t: +(t + dt).toFixed(4), x: +(s.hit ? b.x : s.x).toFixed(3), y: +(s.hit ? b.y : s.y).toFixed(3), part: s.part, hit: s.hit, bx: +b.x.toFixed(3), by: +b.y.toFixed(3) };
+      if (s.hit && onTarget) {
         touched = 1; const sp = Math.hypot(b.vx, b.vy, b.vz), hold = clamp((k.handling - 60) / 40, 0, 1);
         const grab = dive && dive.grab && !s.leg && s.m > lerp(0.5, 0.12, hold) + Math.max(0, sp - 24) * 0.03 && s.u > 0.35;
         if (grab) { held = { ...dive, tc: t }; ev.push({ t, k: 'catch', x: b.x, y: b.y, z: b.z, v: sp }); outcome = 'save'; }
@@ -136,10 +146,11 @@ export function flight(shot, dive, kx, k, T = 3.2) {
       const roof = G.H - 0.02; if (b.y > roof && b.z < 0) { hit = Math.max(hit, Math.abs(b.vy)); b.vy += (roof - b.y) * 420 * dt - b.vy * 16 * dt; }
       if (hit > 3 && !ev.some(e => e.k === 'net')) ev.push({ t, k: 'net', x: b.x, y: b.y, z: b.z, v: hit });
       if (b.z > -0.35 && b.vz > 0) b.vz *= -0.1;
+    } else if (b.vz > 0 && pz < -G.NET - G.BR && b.z >= -G.NET - G.BR && Math.abs(b.x) < G.HW + 0.1 && b.y < G.H) { b.vz *= -0.1; b.z = pz; // rolling back from the boards: stopped by the outside of the net
     } else if (b.z < -9) { b.vz *= -0.25; b.z = -9; b.vx *= 0.4; }
   }
   if (!outcome) outcome = ev.some(e => e.k === 'post' || e.k === 'bar') ? 'post' : 'miss';
-  return { outcome, path, ev, tArr: tArr ?? 0.6, touched, held: !!held };
+  return { outcome, path, ev, tArr: tArr ?? 0.6, touched, held: !!held, con };
 }
 export function at(path, t) { // path sample (metres) at time t
   const f = clamp(t * G.FPS, 0, path.length / 3 - 1.001), i = Math.floor(f), u = f - i, q = i * 3;

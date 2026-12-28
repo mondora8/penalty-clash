@@ -9,10 +9,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Stadium, makeBall, stadiumEnv, FONT } from './stadium.js';
 import { buildHuman, loadHuman } from './human.js';
 import { Pose, clips, commit, fk, initRig, lift, loadAnim, lowest } from './anim.js';
-import { Actor, guard, kneel, save, smooth } from './actor.js';
+import { Actor, GETUP, guard, kneel, save, smooth } from './actor.js';
 import { ink } from './kit.js';
 import { DEFAULT_KITS, SHOOTERS, byId } from '../shared/roster.js';
-import { G, RUNUP, at, clamp, lerp } from '../shared/sim.js';
+import { G, RUNUP, at, clamp, lerp, saveTest } from '../shared/sim.js';
+import { clean } from './body.js';
 const V3 = THREE.Vector3, v = (x, y, z) => new V3(x, y, z), noise = t => Math.sin(t * 1.3) * 0.5 + Math.sin(t * 2.17 + 1) * 0.3 + Math.sin(t * 3.71 + 2) * 0.2;
 export const TIERS = {
   low: { shadow: 1024, shadow2: false, blades: 0, crowd: 0.3, post: false, dpr: 1.25, hd: false },
@@ -27,7 +28,7 @@ export class World {
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(35, 1, 0.08, 700); this.scene.fog = new THREE.Fog('#93a6b8', 90, 420); this.dpr = Math.min(devicePixelRatio || 1, q.dpr); this.actors = [{}, {}]; this.cuts = []; this.slow = 0; this.last = 0; this.frames = []; this.on = () => {}; this.tmp = new V3(); this.fr = new THREE.Frustum(); this.m4 = new THREE.Matrix4();
   }
   async load(progress) {
-    progress(0.05, 'Opening the stadium'); const [, anim] = await Promise.all([loadHuman(), loadAnim(), document.fonts.load(`900 40px ${FONT}`), document.fonts.load(`700 40px ${FONT}`)]); this.anim = anim; progress(0.4, 'Rolling the pitch'); await tick();
+    progress(0.05, 'Opening the stadium'); const [, anim] = await Promise.all([loadHuman(), loadAnim(), document.fonts.load(`900 40px ${FONT}`), document.fonts.load(`700 40px ${FONT}`)]); clean(); this.anim = anim; progress(0.4, 'Rolling the pitch'); await tick();
     this.scene.environment = stadiumEnv(this.r); this.scene.environmentIntensity = 0.62; this.st = new Stadium(this.scene, this.q); progress(0.6, 'Filling the stands'); await tick();
     this.ball = makeBall(); this.ball.position.set(0, G.BR, G.SPOT); this.scene.add(this.ball); this.marker(); this.streak(); this.confetti(); await this.crowdAtlas(); this.st.crowd(this.atlas.texture, 8, 4, DEFAULT_KITS.map(k => [k.a, k.b])); progress(0.85, 'Warming up the players'); await tick();
     if (this.q.post) { const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); const c = this.comp = new EffectComposer(this.r, rt); c.addPass(new RenderPass(this.scene, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.32, 0.55, 1.05); c.addPass(this.bloom); c.addPass(new OutputPass()); c.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null }, uV: { value: 1 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform sampler2D tDiffuse;uniform float uV;varying vec2 u;void main(){vec4 c=texture2D(tDiffuse,u);vec2 d=u-.5;float g=dot(c.rgb,vec3(.3,.59,.11));c.rgb=mix(vec3(g),c.rgb,1.2);c.rgb=(c.rgb-.5)*1.08+.5;c.rgb*=1.-dot(d,d)*.8*uV;gl_FragColor=c;}' })); }
@@ -89,9 +90,11 @@ export class World {
   setup(m, me, t) { // m = state.cur snapshot, me = 0|1 slot
     const s = m.shooter, c = m.cur, sh = this.actors[s][c.sh], gk = this.actors[1 - s][c.gk]; this.slow = 0; this.confetti0(); this.st.net.reset(); this.st.ad('idle'); this.st.mood(0.16, 0.16, 0, 0, 0.25); this.park(t);
     const k = this.kick = { s, sh, gk, t, me, pdat: byId[c.sh], gkx: [[-1, c.kx || 0]], strike: null, path: null, ev: [], fired: 0, res: null, seq: m.seq, pred: null }; const clip = k.pdat.kick, T = RUNUP[clip]; k.clip = clip; k.contact = T;
-    const f = sh.footAt(clip, clips[clip].contact / 30); k.root = { x: f.x + 0.02, z: G.SPOT + 0.2 + f.z, yaw: Math.PI }; k.kz = 0.2;
-    sh.clear(); sh.clip(t - 5, k.pdat.idle, { at: { ...k.root } }); sh.mood(0, { focus: 0.55 }); sh.lookAt(t - 5, t + 1.1, () => v(0, 0.1, G.SPOT), 0.8); sh.lookAt(t + 1.1, t + 90, () => gk.world('Head', new V3()), 0.7); sh.hands('hips', t - 5, t + 1.3);
-    gk.clear(); gk.add({ t0: t - 5, fn: guard(q => this.kxAt(q), k.kz, () => k.strike) }); gk.mood(0, { focus: 0.9 }); gk.lookAt(t - 5, t + 1e4, q => this.ballAt(q, this.tmp), 0.85); gk.hands('wide', t + 2.2, t + 1e4, { w: 0.55, y: -0.12 }); k.wide = gk.over.at(-1);
+    const f = sh.footAt(clip, clips[clip].contact / 30); k.root = { x: f.x + 0.02, z: G.SPOT + 0.2 + f.z, yaw: Math.PI };
+    for (let n = 0; n < 4; n++) { const w = p => v(k.root.x - p.x, p.y, k.root.z - p.z), a = w(f.a), d = w(f.t).sub(a), b = v(0, G.BR, G.SPOT), u = clamp(b.clone().sub(a).dot(d) / d.lengthSq(), 0, 1.35); k.root.z -= a.addScaledVector(d, u).distanceTo(b) - G.BR - 0.05; }
+    k.kz = 0.2; // the loop above: stand where the boot meets the ball, whatever the leg length
+    sh.clear(); sh.clip(t - 5, k.pdat.idle, { at: { ...k.root } }); sh.mood(0, { focus: 0.55 }); sh.lookAt(t - 5, t + 1.1, () => v(0, 0.1, G.SPOT), 0.8); sh.lookAt(t + 1.1, t + 90, () => gk.world('Head', new V3()), 0.7); 
+    gk.clear(); gk.add({ t0: t - 5, fn: guard(q => this.kxAt(q), k.kz, () => k.strike, t + 1.9) }); gk.mood(0, { focus: 0.9 }); gk.lookAt(t - 5, t + 1e4, q => this.ballAt(q, this.tmp), 0.85);
     const first = this.lastSeq === undefined || m.kick === 0; this.lastSeq = m.seq; const a = first ? 1.1 : 0; if (first) this.cut(t - 0.1, (q, cam) => { const u = q - t; cam.position.set(26 - u * 2, 13 - u, 33); cam.lookAt(-2, 1, 4); cam.fov = this.fit(40, 14, 40); }, { tag: 'cut' }); else this.cuts = [];
     this.cut(t + a - (first ? 0 : 0.2), (q, cam) => { const u = q - t, h = sh.h.height, x = k.root.x, z = k.root.z; cam.position.set(x + 0.42 - u * 0.05, h - 0.02, z - 1.75 + u * 0.06); cam.lookAt(x + (this.tall ? 0 : 0.2), h - 0.17, z); cam.fov = this.tall ? 34 : 25; }, { tag: 'shooter' });
     this.cut(t + a + (first ? 1.0 : 1.35), (q, cam) => { const u = q - t; cam.position.set(-0.75 + u * 0.06, 1.35, 3.3 - u * 0.1); cam.lookAt(0.05, 1.22, k.kz); cam.fov = this.tall ? 46 : 32; }, { tag: 'keeper' });
@@ -109,21 +112,29 @@ export class World {
   gkMove(x, at) { const k = this.kick; if (!k) return; const l = k.gkx.at(-1); if (at - l[0] > 0.09) k.gkx.push([at - 0.05, l[1]]); k.gkx.push([at, x]); }
   runup(strike) { const k = this.kick; if (!k) return; k.strike = strike; const kind = k.pdat.runup, T = k.contact, am = { stutter: 0.055, smooth: 0.012, power: -0.02, quick: -0.035 }[kind] || 0; k.sh.add({ t0: strike - T, clip: k.clip, at: k.root, x: k.root.x, z: k.root.z, yaw: Math.PI, fade: 0.32, warp: l => (l < T ? T * (l / T + am * Math.sin(l / T * Math.PI * 2 * (kind === 'stutter' ? 2 : 1)) * (l / T < 0.86 ? 1 : (1 - l / T) / 0.14)) : l) }); k.sh.mood(strike - T, { focus: 1 }); k.sh.mood(strike - 0.12, { focus: 0.8, anguish: 0.25 }, 0.1); k.sh.looks.forEach(l => { l.t1 = Math.min(l.t1, strike - T + 0.2); }); k.sh.lookAt(strike - T + 0.4, strike + 0.1, () => v(0, 0.1, G.SPOT), 0.7); this.st.mood(0.05, 0.05); }
   tell(m) { const k = this.kick; if (k && k.seq === m.seq && k.strike) k.sh.tells.push({ t0: k.strike - 0.5, t1: k.strike - 0.02, in: 0.2, out: 0.1, dir: m.dir, high: m.high }); }
-  strike(m) { const k = this.kick; if (!k || k.res) return; k.strike = m.strike; this.setPath(m.path); k.speed = m.speed; k.type = m.type; k.tArr = m.tArr; k.pred = null; k.gkx.push([m.strike, m.kx]); }
+  strike(m) { const k = this.kick; if (!k || k.res) return; k.strike = m.strike; this.setPath(m.path); k.speed = m.speed; k.type = m.type; k.tArr = m.tArr; k.pred = null; k.gkx.push([m.strike, m.kx]); this.touch(); }
   setPath(p) { const k = this.kick; k.path = p; const n = p.length / 3, q = k.spin = [new THREE.Quaternion()], d = new V3(), ax = new V3(), dq = new THREE.Quaternion(); let sp = 0; for (let i = 1; i < n; i++) { d.set(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2], p[i * 3 + 2] - p[i * 3 - 1]).multiplyScalar(0.001); const l = d.length(), roll = p[i * 3 + 1] < 130 && i > 3; sp = roll ? l / G.BR : Math.min(l / G.BR * 0.42, 0.62); ax.set(d.z, k.type === 'curve' ? 0.25 : 0, -d.x); if (ax.lengthSq() < 1e-9) ax.set(1, 0, 0); q.push(q[i - 1].clone().premultiply(dq.setFromAxisAngle(ax.normalize(), sp))); } }
-  ballAt(t, out) { const k = this.kick; if (!k || !k.path || t <= k.strike) return out.set(0, G.BR, G.SPOT); const a = at(k.path, t - k.strike); return out.set(a[0], a[1], a[2]); }
-  dive(d, predicted) { const k = this.kick; if (!k || k.dived === 'final') return; const strike = k.strike; const s = { t0: strike + d.t0 - 0.12, fn: save(d, k.kz, d.kx, strike), fade: 0.13 }; k.gk.segs = k.gk.segs.filter(q => !q.dive); if (s.t0 < this.vt - 0.02 && !k.dived) { s.fade = 0.13; } k.gk.add({ ...s, dive: 1 }); k.wide.t1 = s.t0 - 0.05; k.dive = d; k.dived = predicted ? 'pred' : 'final'; k.gk.mood(strike + d.t0, { roar: 0.35, focus: 0.7 }, 0.1); }
+  ballAt(t, out) { const k = this.kick; if (!k || !k.path || t <= k.strike) return out.set(0, G.BR, G.SPOT); const u = t - k.strike, c = k.res?.con; if (c?.hit) { // the path is sampled 60 times a second: keep the exact moment the ball meets the glove
+      const i = Math.floor(c.t * G.FPS), t0 = i / G.FPS, t1 = t0 + 1 / G.FPS; if (u > t0 && u < t1) { const p = at(k.path, u < c.t ? t0 : t1), w = u < c.t ? (u - t0) / (c.t - t0) : (t1 - u) / (t1 - c.t); return out.set(lerp(p[0], c.x, w), lerp(p[1], c.y, w), lerp(p[2], G.KZ, w)); } }
+    const a = at(k.path, u); return out.set(a[0], a[1], a[2]); }
+  dive(d, predicted) { const k = this.kick; if (!k || k.dived === 'final') return; k.dive = d; k.dived = predicted ? 'pred' : 'final'; this.touch(); k.gk.mood(k.strike + d.t0, { roar: 0.35, focus: 0.7 }, 0.1); }
+  // plays the dive with the collision found by the same test the server runs, so the gloves arrive where the ball does
+  touch() {
+    const k = this.kick, g = byId[k.gk.h.id], r = k.res; let d = k.dive, con = r ? r.con : null; if (!r && k.path && k.tArr) { const [x, y] = at(k.path, k.tArr); if (Math.abs(x) < G.HW + 0.35 && y < G.H + 0.4) { const c = saveTest(d, g, d ? d.kx : k.gkx.at(-1)[1], x, y, k.tArr); con = { ...c, x: c.hit ? x : c.x, y: c.hit ? y : c.y, t: k.tArr + 1 / 240, bx: x, by: y }; } }
+    if (!d) { if (!con?.hit) return; d = { kind: 'stay', side: 0, kx: r ? r.kx : k.gkx.at(-1)[1], t0: con.t - 0.2, dur: 0.18, hx: con.x, hy: con.y, m: 0, v: 0 }; } // shot straight at a keeper who has not moved
+    k.sv = { d, z: k.kz, strike: k.strike, con, held: r ? r.held : d.grab && con?.hit, up: k.up ??= {} }; k.gk.segs = k.gk.segs.filter(q => !q.dive); k.gk.add({ t0: k.strike + d.t0 - 0.12, fn: save(k.sv), fade: 0.12, dive: 1 });
+  }
   result(r) {
-    const k = this.kick; if (!k) return; if (!k.strike) k.strike = r.strike; k.type = r.type; k.speed = r.speed; k.tArr = r.tArr; k.res = r; k.pred = null; this.setPath(r.path); k.ev = r.ev.map(e => ({ ...e })); if (r.dive) { this.dive(r.dive); } const T0 = k.strike, T = T0 + r.tArr, goal = r.outcome === 'goal', S = k.s, sh = k.sh, gk = k.gk, p = k.pdat, gp = byId[gk.h.id], win = r.winner >= 0; k.T = T;
+    const k = this.kick; if (!k) return; if (!k.strike) k.strike = r.strike; k.type = r.type; k.speed = r.speed; k.tArr = r.tArr; k.res = r; k.pred = null; this.setPath(r.path); k.ev = r.ev.map(e => ({ ...e })); if (r.dive) { k.dived = null; this.dive(r.dive); } else this.touch(); const T0 = k.strike, T = T0 + r.tArr, goal = r.outcome === 'goal', S = k.s, sh = k.sh, gk = k.gk, p = k.pdat, gp = byId[gk.h.id], win = r.winner >= 0; k.T = T;
     const mates = this.all(S).filter(a => a !== sh && !a.h.keeper), foes = this.all(1 - S).filter(a => a !== gk && !a.h.keeper), dir = gk.root.x > 0 ? -1 : 1, joy = [0, 0], shock = [0, 0]; const landed = r.dive && r.dive.kind === 'dive', gx = landed ? r.dive.hx : k.kxEnd ?? 0; const up = T + (landed ? 1.35 : 0.5);
-    const rise = (t, then) => { if (landed) { const f = gk.facing(t - 0.02); gk.add({ t0: t, clip: 'getup', off: 9, x: f.x, z: f.z, yaw: 0, fade: 0.55, rate: 1.4, air: 1, free: 1, dur: 0.9 }); return then(t + 0.55); } return then(t); };
-    if (r.held) { gk.hands('hold', T - 0.02, T + (goal ? 0 : landed ? 2.6 : 2.2), { ball: q => this.ballAt(Math.min(q, T + 1.2), new V3()), in: 0.05 }); }
+    const rise = (t, then) => { if (!k.sv) return then(t); k.up.t = t; then(t + (landed ? GETUP : 0.8)); }; // off the grass and upright before anything else starts
+    const held = r.held;
     if (goal) {
       joy[S] = 1; shock[1 - S] = 0.55; this.scorer(sh, T + 0.32, p, dir, mates, win); gk.mood(T + 0.25, { anguish: 0.8 }); rise(up + 0.8, t => { gk.clip(t, 'mope', { fade: 0.6 }); gk.hands(gp.despair === 'headhands' ? 'head' : gp.despair === 'face' ? 'face' : 'hips', t + 0.3, t + 9); gk.mood(t, { sad: 0.9 }); });
       if (!landed) gk.looks.push({ t0: T, t1: T + 1.2, f: () => this.ballAt(T + 0.6, new V3()), w: 0.8, in: 0.2, out: 0.3 });
     } else {
       joy[1 - S] = r.outcome === 'save' ? 1 : 0.8; shock[S] = r.outcome === 'post' ? 1 : 0.8; if (r.outcome === 'post') shock[1 - S] = 0.35; this.dejected(sh, T + (r.outcome === 'miss' ? 0.02 : 0.1), p, r.outcome);
-      const tc = r.held ? T + (landed ? 2.7 : 2.3) : up; rise(r.held && landed ? T + 2.2 : up, t => this.keeperJoy(gk, Math.max(t, r.outcome === 'save' ? t : T + 0.5), gp, foes, r.outcome, win)); void tc;
+      rise(held ? T + (landed ? 1.45 : 0.9) : up, t => this.keeperJoy(gk, Math.max(t, r.outcome === 'save' ? t : T + 0.5), gp, foes, r.outcome, win, held));
     }
     k.reveal = () => { this.st.mood(joy[0], joy[1], shock[0], shock[1], 1); if (goal) this.st.ad('goal', this.teams[S].kit.a, 'GOAL'); }; // nothing may hint at the result before the ball gets there
     // cameras: live beat, reaction, reverse, slow-motion replay
@@ -148,21 +159,21 @@ export class World {
       else if (st === 'dance') { go('dance1', { off: 0.6 }); }
       else if (st === 'flex') { go('flex'); }
       else if (st === 'bow') { a.run(t, { x: dir * 4.5, z: 9.6 }, { speed: 3.4 }); a.over = []; e = a.endOf(); go('idle', { fade: 0.4 }); a.hands('wide', e - 1.9, e - 0.6, { y: 0.02 }); a.hands('bow', e - 1.5, e - 0.1, { in: 0.45, out: 0.5 }); a.hands('fists', e + 0.9, e + 6); }
-      a.clip(e, win ? 'happy' : 'happywalk', { fade: 0.4 }); if (win) a.hands('up', e, e + 9, { fist: 1 });
+      a.clip(e, 'happy', { fade: 0.4 }); if (win) a.hands('up', e, e + 9, { fist: 1 });
     }
     a.camYaw = undefined; const spot = a.facing(t + 3.2); a.camYaw = Math.atan2(C.x - a.facing(t).x, C.z - a.facing(t).z); this.mob(mates, t + 0.9, spot, a, 3.4 + t, t + 0.51);
   }
   mob(list, t, spot, hero, arrive, tele) { list.forEach((m, i) => { const a = i ? 1.35 : -1.35, tx = spot.x + Math.sin(spot.yaw + a) * 1.05, tz = spot.z + Math.cos(spot.yaw + a) * 1.05, d = 5.9 * Math.max(1, arrive - t); const sx = tx + (i ? 0.45 : -0.45) * d, sz = tz + d * 0.8; m.clip(tele, 'idle', { at: { x: sx, z: sz, yaw: 0 }, fade: 0 }); m.run(t, { x: tx, z: tz }, { speed: 5.9 }); m.hands('up', t + 0.4, t + 1.7, { one: i === 0, fist: i === 0 }); m.mood(tele, { joy: 1 }); const e = m.endOf(); m.clip(e - 0.1, i ? 'happy' : 'skipjump', { fade: 0.35, motion: 0.35, yaw: Math.atan2(spot.x - tx, spot.z - tz) }); m.hands(i ? 'up' : 'hug', e, e + (i ? 6 : 1.8), i ? { fist: 1 } : { who: hero }); m.mood(e, { roar: 0.9 }); m.group.visible = true; }); }
   dejected(a, t, p, out) {
     a.looks.forEach(l => { l.t1 = Math.min(l.t1, t); }); a.lookAt(t - 0.1, t + 0.9, () => v(0, 1.3, 0), 0.5); a.mood(t - 0.05, { shock: 1 }, 0.12); a.mood(t + 0.7, { anguish: 1 }, 0.4); a.mood(t + 2.6, { sad: 1 }, 0.6); const e = t + 0.15, k = out === 'miss' && p.despair !== 'kneel' ? 'face' : p.despair; a.camYaw = Math.PI;
-    if (k === 'kneel') { const f = a.facing(e + 0.35); a.add({ t0: e + 0.35, fn: kneel({ ...f, yaw: Math.PI }, e + 0.35), fade: 0.4, x: f.x, z: f.z, yaw: Math.PI }); a.hands('head', e + 0.1, e + 3.2); a.hands('slump', e + 1.4, e + 9); a.hands('face', e + 3.3, e + 9); return; }
+    if (k === 'kneel') { const f = a.facing(e + 0.35); a.add({ t0: e + 0.35, fn: kneel({ ...f, yaw: Math.PI }, e + 0.35), fade: 0.4, x: f.x, z: f.z, yaw: Math.PI }); a.hands('head', e + 0.1, e + 3.2); a.hands('slump', e + 1.4, e + 9, { w: 0.45 }); a.hands('face', e + 3.3, e + 9); return; }
     a.clip(e + 0.3, k === 'face' ? 'sad' : 'idle2', { fade: 0.5, off: 0.3, yaw: Math.PI }); if (k === 'headhands') { a.hands('head', e, e + 3.4, { in: 0.3 }); a.hands('slump', e + 1.5, e + 9); a.hands('hips', e + 3.6, e + 9); } else if (k === 'face') { a.hands('face', e + 0.1, e + 2.7); a.hands('shake', e + 0.9, e + 3.8); a.hands('slump', e + 0.8, e + 9); } else { a.hands('hips', e + 0.1, e + 9); a.hands('shake', e + 0.8, e + 2.9); a.hands('slump', e + 1.0, e + 9, { w: 0.8 }); }
     const w = e + 3.5; const f = a.facing(w); a.run(w, { x: f.x - 3, z: f.z + 5 }, { speed: 0.95, clip: 'sadwalk', fade: 0.6 });
   }
-  keeperJoy(a, t, p, foes, out, win) {
-    a.looks.forEach(l => { l.t1 = Math.min(l.t1, t); }); a.mood(t - 0.3, { roar: 1 }, 0.25); a.mood(t + 2.2, { joy: 1 }, 0.4); let e = t; const st = p.celebrate, f0 = a.facing(t); a.camYaw = 0; if (out !== 'save') { a.hands('fists', t, t + 2.2); a.clip(t, 'happy', { fade: 0.35, yaw: 0 }); }
+  keeperJoy(a, t, p, foes, out, win, held) {
+    a.looks.forEach(l => { l.t1 = Math.min(l.t1, t); }); a.mood(t - 0.3, { roar: 1 }, 0.25); a.mood(t + 2.2, { joy: 1 }, 0.4); let e = t; const st = p.celebrate, f0 = a.facing(t); a.camYaw = 0; if (held) { a.clip(t, 'happy', { fade: 0.4, yaw: 0 }); a.hands('hold', t - 0.05, t + 60, { in: 0.05 }); } else if (out !== 'save') { a.hands('fists', t, t + 2.2); a.clip(t, 'happy', { fade: 0.35, yaw: 0 }); }
     else if (st === 'jump') { a.clip(t, 'skipjump', { fade: 0.35, yaw: 0, air: 0 }); a.hands('up', t + 0.2, t + 3.6, { fist: 1 }); } else if (st === 'cartwheel') { a.run(t, { x: f0.x * 0.5, z: f0.z + 3.2 }, { speed: 4.6 }); e = a.endOf(); a.clip(e, 'cartwheel', { air: 1, yaw: 0 }); a.clip(a.endOf(), 'happy', { fade: 0.3 }); } else if (st === 'fists') { a.clip(t, 'overhead', { fade: 0.35, yaw: 0 }); a.hands('fists', t + 0.2, t + 4.5); } else { a.clip(t, 'flex', { fade: 0.35, yaw: 0 }); a.hands('up', t + 0.05, t + 0.95, { fist: 1 }); }
-    const l = Math.max(a.endOf(), t + 3); if (l < t + 9) a.clip(l, 'happy', { fade: 0.4 }); if (win) a.hands('up', l, l + 9, { fist: 1 }); const spot = a.facing(t + 2.4); this.mob(foes, t + 0.2, spot, a, t + 2.6, Math.max(this.kick.T + 1.13, t - 1));
+    const l = Math.max(a.endOf(), t + 3); if (l < t + 9) a.clip(l, 'happy', { fade: 0.4 }); if (win && !held) a.hands('up', l, l + 9, { fist: 1 }); const spot = a.facing(t + 2.4); this.mob(foes, t + 0.2, spot, a, t + 2.6, Math.max(this.kick.T + 1.13, t - 1));
   }
   victory(w, t) { // final tableau
     const W = this.all(w), L = this.all(1 - w); this.kick = null; this.ball.position.set(0.8, G.BR, 13.4); const D = ['dance1', 'happy', 'skipjump', 'dance2'], c = { x: 0, z: 15 };
@@ -187,6 +198,7 @@ export class World {
     if (this.show) { this.show.update((performance.now() - this.show.since) / 1000 + 1); }
     if (c) { this.cam.up.set(0, 1, 0); const o = this.cam.fov; c.cam(rep ? wt : t, this.cam); void o; this.cam.updateProjectionMatrix(); } this.cam.updateMatrixWorld(); this.m4.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.m4);
     for (const s of [0, 1]) for (const id in this.actors[s]) { const a = this.actors[s][id]; if (!a.segs.length) { a.group.visible = false; continue; } const r = a.seg(a.index(wt), wt, a.pool[4]); this.tmp.set(r.x, 1, r.z); const far = this.tmp.distanceTo(this.cam.position); const vis = (this.fr.intersectsSphere(SPH.set(this.tmp, 1.7)) || far < 6) && far < (this.q.post ? 120 : 45); a.group.visible = vis; if (vis && !(far > 25 && (this.n + a.team) % 2)) a.update(wt); }
+    if (k && k.res?.held && k.gk.ballC && wt >= k.T) { const w = Math.min(1, (wt - k.T) / 0.05); this.ball.position.lerp(k.gk.ballW, w); } // a caught ball lives in the gloves
     this.streakAt(wt); const soft = !!k && !/cut|end|win/.test(c?.tag || '');
     this.n = (this.n || 0) + 1; const fo = this.focusAt?.(); if (fo) S.focus(fo); else if (this.show && !k) S.focus(v(0, 0, 8.6)); else { const m = this.ball.position, hx = c && /react|win/.test(c.tag) && k ? (k.res?.outcome === 'goal' || c.tag === 'react' ? k.sh : k.gk).root : null; if (hx) S.focus(this.tmp.set(hx.x, 0, hx.z)); else if (c?.tag === 'keeper') S.focus(this.tmp.set(0, 0, 1)); else S.focus(this.tmp.set(0, 0, 6.2)), S.key.shadow.camera.right = 8; void m; }
     { const f = S.fill, want = c && /shooter|keeper|team|react|hero|end|win/.test(c.tag || '') ? 0.95 : 0.3; f.intensity += (want - f.intensity) * (c !== this.fc ? 1 : 0.2); this.fc = c; f.position.copy(this.cam.position); f.position.y += 0.6; this.cam.getWorldDirection(this.tmp); f.target.position.copy(this.cam.position).add(this.tmp); }
