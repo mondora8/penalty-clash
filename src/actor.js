@@ -12,8 +12,8 @@ const env = (o, t) => sm((t - o.t0) / (o.in ?? 0.25)) * (1 - sm((t - o.t1) / (o.
 const sides = [['Left', 1], ['Right', -1]];
 
 // a run gathers speed, holds it and slows down again
-const pace = (d, v) => { const ramp = 0.6, top = Math.min(v, d / ramp || 0.01); return { v: top, ramp, dur: d / top + ramp }; };
-const gone = (s, t) => { t = clamp(t, 0, s.dur); const { v, ramp: r, dur: T } = s; return t < r ? v * t * t / (2 * r) : t < T - r ? v * (t - r / 2) : s.d - v * (T - t) ** 2 / (2 * r); };
+export const pace = (d, v) => { const ramp = 0.6, top = Math.min(v, d / ramp || 0.01); return { v: top, ramp, dur: d / top + ramp }; };
+export const gone = (s, t) => { t = clamp(t, 0, s.dur); const { v, ramp: r, dur: T } = s; return t < r ? v * t * t / (2 * r) : t < T - r ? v * (t - r / 2) : s.d - v * (T - t) ** 2 / (2 * r); };
 
 export class Actor {
   constructor(h) { this.h = h; this.rig = h.rig; initRig(h.rig); this.group = h.group; this.clear(); this.pool = Array.from({ length: 6 }, () => new Pose()); this.root = { x: 0, z: 0, yaw: 0 }; this.scale = h.rig.hipH / 0.95; this.footC = {}; this.pins = {}; this.ballC = null; this.ballW = new V3(); }

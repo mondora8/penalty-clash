@@ -1,4 +1,5 @@
 // Renderer, actors and the match director (cameras, choreography, replays).
+import { place, track, SPEED } from './space.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -163,7 +164,15 @@ export class World {
     }
     a.camYaw = undefined; const spot = a.facing(t + 3.2); a.camYaw = Math.atan2(C.x - a.facing(t).x, C.z - a.facing(t).z); this.mob(mates, t + 0.9, spot, a, 3.4 + t, t + 0.51);
   }
-  mob(list, t, spot, hero, arrive, tele) { list.forEach((m, i) => { const a = i ? 1.35 : -1.35, tx = spot.x + Math.sin(spot.yaw + a) * 1.05, tz = spot.z + Math.cos(spot.yaw + a) * 1.05, d = 5.9 * Math.max(1, arrive - t); const sx = tx + (i ? 0.45 : -0.45) * d, sz = tz + d * 0.8; m.clip(tele, 'idle', { at: { x: sx, z: sz, yaw: 0 }, fade: 0 }); m.run(t, { x: tx, z: tz }, { speed: 5.9 }); m.hands('up', t + 0.4, t + 1.7, { one: i === 0, fist: i === 0 }); m.mood(tele, { joy: 1 }); const e = m.endOf(); m.clip(e - 0.1, i ? 'happy' : 'skipjump', { fade: 0.35, motion: 0.35, yaw: Math.atan2(spot.x - tx, spot.z - tz) }); m.hands(i ? 'up' : 'hug', e, e + (i ? 6 : 1.8), i ? { fist: 1 } : { who: hero }); m.mood(e, { roar: 0.9 }); m.group.visible = true; }); }
+  mob(list, t, spot, hero, arrive, tele) {
+    const k = this.kick, dur = Math.max(1, arrive - t), h = track(hero, t), others = [k.sh, k.gk].filter(a => a !== hero).map(a => ({ at: track(a, t), room: 1.2 }));
+    list.forEach((m, i) => {
+      const p = place(h, others, { skip: !i, dur, side: i % 2 ? 1 : -1, yaw: spot.yaw });
+      m.clip(tele, 'idle', { at: { x: p.sx, z: p.sz, yaw: Math.atan2(p.x - p.sx, p.z - p.sz) }, fade: 0 }); m.run(t, { x: p.x, z: p.z }, { speed: SPEED }); m.hands('up', t + 0.4, t + 1.7, { one: i === 0, fist: i === 0 }); m.mood(tele, { joy: 1 });
+      const e = m.endOf(); m.clip(e - 0.1, i ? 'happy' : 'skipjump', { fade: 0.35, motion: 0.35, yaw: p.yaw }); m.hands(i ? 'up' : 'hug', e, e + (i ? 6 : 1.8), i ? { fist: 1 } : { who: hero }); m.mood(e, { roar: 0.9 }); m.group.visible = true;
+      others.push({ at: track(m, t), room: i ? 1.25 : 1.45 });
+    });
+  }
   dejected(a, t, p, out) {
     a.looks.forEach(l => { l.t1 = Math.min(l.t1, t); }); a.lookAt(t - 0.1, t + 0.9, () => v(0, 1.3, 0), 0.5); a.mood(t - 0.05, { shock: 1 }, 0.12); a.mood(t + 0.7, { anguish: 1 }, 0.4); a.mood(t + 2.6, { sad: 1 }, 0.6); const e = t + 0.15, k = out === 'miss' && p.despair !== 'kneel' ? 'face' : p.despair; a.camYaw = Math.PI;
     if (k === 'kneel') { const f = a.facing(e + 0.35); a.add({ t0: e + 0.35, fn: kneel({ ...f, yaw: Math.PI }, e + 0.35), fade: 0.4, x: f.x, z: f.z, yaw: Math.PI }); a.hands('head', e + 0.1, e + 3.2); a.hands('slump', e + 1.4, e + 9, { w: 0.45 }); a.hands('face', e + 3.3, e + 9); return; }
@@ -197,7 +206,7 @@ export class World {
     else S.net.step(dt, null);
     if (this.show) { this.show.update((performance.now() - this.show.since) / 1000 + 1); }
     if (c) { this.cam.up.set(0, 1, 0); const o = this.cam.fov; c.cam(rep ? wt : t, this.cam); void o; this.cam.updateProjectionMatrix(); } this.cam.updateMatrixWorld(); this.m4.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.m4);
-    for (const s of [0, 1]) for (const id in this.actors[s]) { const a = this.actors[s][id]; if (!a.segs.length) { a.group.visible = false; continue; } const r = a.seg(a.index(wt), wt, a.pool[4]); this.tmp.set(r.x, 1, r.z); const far = this.tmp.distanceTo(this.cam.position); const vis = (this.fr.intersectsSphere(SPH.set(this.tmp, 1.7)) || far < 6) && far < (this.q.post ? 120 : 45); a.group.visible = vis; if (vis && !(far > 25 && (this.n + a.team) % 2)) a.update(wt); }
+    for (const s of [0, 1]) for (const id in this.actors[s]) { const a = this.actors[s][id]; if (!a.segs.length) { a.group.visible = false; continue; } const r = a.seg(a.index(wt), wt, a.pool[4]); this.tmp.set(r.x, 1, r.z); const far = this.tmp.distanceTo(this.cam.position); const star = !!k && (a === k.sh || a === k.gk), vis = star || (this.fr.intersectsSphere(SPH.set(this.tmp, 1.7)) || far < 6) && far < (this.q.post ? 120 : 45); a.group.visible = vis; if (star || vis && !(far > 25 && (this.n + a.team) % 2)) a.update(wt); /* the cameras follow these two, so they never go stale out of shot */ }
     if (k && k.res?.held && k.gk.ballC && wt >= k.T) { const w = Math.min(1, (wt - k.T) / 0.05); this.ball.position.lerp(k.gk.ballW, w); } // a caught ball lives in the gloves
     this.streakAt(wt); const soft = !!k && !/cut|end|win/.test(c?.tag || '');
     this.n = (this.n || 0) + 1; const fo = this.focusAt?.(); if (fo) S.focus(fo); else if (this.show && !k) S.focus(v(0, 0, 8.6)); else { const m = this.ball.position, hx = c && /react|win/.test(c.tag) && k ? (k.res?.outcome === 'goal' || c.tag === 'react' ? k.sh : k.gk).root : null; if (hx) S.focus(this.tmp.set(hx.x, 0, hx.z)); else if (c?.tag === 'keeper') S.focus(this.tmp.set(0, 0, 1)); else S.focus(this.tmp.set(0, 0, 6.2)), S.key.shadow.camera.right = 8; void m; }

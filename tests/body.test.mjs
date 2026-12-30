@@ -52,3 +52,12 @@ test('goalkeeper feet step, plant or leave the grass when he saves, lands and ge
   }
   assert.ok(n > 60);
 });
+test('team-mates who celebrate together keep clear of each other', async () => {
+  const { place, track, SPEED } = await import('../src/space.js'), at = { x: 1, z: 0.3, yaw: 0 }, who = ['varga', 'adisa', 'tanabe'], at0_ = (a, n) => a.rig.bones[a.rig.names.indexOf(n)].getWorldPosition(new V());
+  for (const [name, celebrate] of [['keeper on his line', a => a.clip(0, 'idle', { at }).clip(1, 'flex', { fade: 0.35, yaw: 0 }).clip(4, 'happy', { fade: 0.4 })], ['scorer on the run', a => a.clip(0, 'idle', { at: { x: 0, z: 10, yaw: 2 } }).run(0.3, { x: 6.5, z: 9.2 }, { speed: 5.6 }).clip(1.6, 'airplane', { fade: 0.22 }).clip(5, 'happy', { fade: 0.4 })]]) {
+    const hero = make('norgaard', true), t = 1.2, all = [hero]; celebrate(hero); const h = track(hero, t), others = [];
+    who.forEach((id, i) => { const m = make(id), p = place(h, others, { skip: !i, dur: 2.5, side: i % 2 ? 1 : -1, yaw: 0 }); assert.ok(p.z > 0.8, `${name}: ${id} stands in the goal`); m.clip(0, 'idle', { at: { x: p.sx, z: p.sz, yaw: 0 } }).run(t, { x: p.x, z: p.z }, { speed: SPEED }); m.clip(m.endOf() - 0.1, i ? 'happy' : 'skipjump', { fade: 0.35, motion: 0.35, yaw: p.yaw }); others.push({ at: track(m, t), room: i ? 1.25 : 1.45 }); all.push(m); });
+    for (let q = t; q < t + 9; q += 0.1) { const P = all.map(a => { pose(a, q); return BONES.map(b => at0_(a, b)); }); for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) for (const a of P[i]) for (const b of P[j]) assert.ok(a.distanceTo(b) > 0.16, `${name}: players ${i} and ${j} touch at ${q.toFixed(1)} s`); }
+  }
+  const bad = place([[NaN, 0]].concat(Array(80).fill([0, 5])), [], { dur: NaN }); assert.ok(bad && 'x' in bad); // odd numbers never stop a match
+});
